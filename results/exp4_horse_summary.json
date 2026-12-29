@@ -1,0 +1,111 @@
+{
+  "summary": [
+    {
+      "sigma": 0.2,
+      "otsu": "0.684 ± 0.005",
+      "otsu_mean": 0.6839594271728228,
+      "kmeans": "0.687 ± 0.004",
+      "kmeans_mean": 0.6866630605931481,
+      "median_kmeans": "0.968 ± 0.002",
+      "median_kmeans_mean": 0.9677376942774474,
+      "nash": "0.966 ± 0.003",
+      "nash_mean": 0.9663813340678098,
+      "replicator": "0.985 ± 0.001",
+      "replicator_mean": 0.9853512832188873
+    },
+    {
+      "sigma": 0.3,
+      "otsu": "0.556 ± 0.004",
+      "otsu_mean": 0.5555749308095426,
+      "kmeans": "0.558 ± 0.003",
+      "kmeans_mean": 0.5584526239917063,
+      "median_kmeans": "0.941 ± 0.003",
+      "median_kmeans_mean": 0.940623502361464,
+      "nash": "0.888 ± 0.006",
+      "nash_mean": 0.8875602088096015,
+      "replicator": "0.961 ± 0.003",
+      "replicator_mean": 0.9611355126847659
+    },
+    {
+      "sigma": 0.4,
+      "otsu": "0.494 ± 0.003",
+      "otsu_mean": 0.49389938693470115,
+      "kmeans": "0.496 ± 0.003",
+      "kmeans_mean": 0.4963412773553773,
+      "median_kmeans": "0.887 ± 0.007",
+      "median_kmeans_mean": 0.8874789880120442,
+      "nash": "0.780 ± 0.007",
+      "nash_mean": 0.7799253850449225,
+      "replicator": "0.919 ± 0.005",
+      "replicator_mean": 0.9187920471467652
+    },
+    {
+      "sigma": 0.5,
+      "otsu": "0.458 ± 0.003",
+      "otsu_mean": 0.45842510063266023,
+      "kmeans": "0.460 ± 0.003",
+      "kmeans_mean": 0.4604280180327261,
+      "median_kmeans": "0.817 ± 0.009",
+      "median_kmeans_mean": 0.8173705999795484,
+      "nash": "0.692 ± 0.008",
+      "nash_mean": 0.6921092559759011,
+      "replicator": "0.859 ± 0.009",
+      "replicator_mean": 0.8593679911611245
+    },
+    {
+      "sigma": 0.6,
+      "otsu": "0.435 ± 0.004",
+      "otsu_mean": 0.43462408614275017,
+      "kmeans": "0.437 ± 0.003",
+      "kmeans_mean": 0.43661514451959943,
+      "median_kmeans": "0.750 ± 0.011",
+      "median_kmeans_mean": 0.7500821501435858,
+      "nash": "0.629 ± 0.011",
+      "nash_mean": 0.6288929900072155,
+      "replicator": "0.798 ± 0.010",
+      "replicator_mean": 0.7975838690339289
+    }
+  ],
+  "tests": [
+    {
+      "sigma": 0.2,
+      "A": "replicator",
+      "B": "median_kmeans",
+      "n_nonzero": 20,
+      "A_wins": 20,
+      "p_exact": 1.9073486328125e-06
+    },
+    {
+      "sigma": 0.3,
+      "A": "replicator",
+      "B": "median_kmeans",
+      "n_nonzero": 20,
+      "A_wins": 20,
+      "p_exact": 1.9073486328125e-06
+    },
+    {
+      "sigma": 0.4,
+      "A": "replicator",
+      "B": "median_kmeans",
+      "n_nonzero": 20,
+      "A_wins": 20,
+      "p_exact": 1.9073486328125e-06
+    },
+    {
+      "sigma": 0.5,
+      "A": "replicator",
+      "B": "median_kmeans",
+      "n_nonzero": 20,
+      "A_wins": 20,
+      "p_exact": 1.9073486328125e-06
+    },
+    {
+      "sigma": 0.6,
+      "A": "replicator",
+      "B": "median_kmeans",
+      "n_nonzero": 20,
+      "A_wins": 20,
+      "p_exact": 1.9073486328125e-06
+    }
+  ]
+}

@@ -1,0 +1,480 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.4cm,right=2.4cm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tabularx}
+
+\graphicspath{{../results/figures/}{figures/}}
+\definecolor{bordeaux}{HTML}{7A1E2C}
+\hypersetup{colorlinks=true,linkcolor=bordeaux,citecolor=bordeaux,urlcolor=bordeaux}
+
+\newtheorem{definition}{Définition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{theoreme}{Théorème}
+\newtheorem{corollaire}{Corollaire}
+\theoremstyle{remark}
+\newtheorem*{remarque}{Remarque}
+
+\floatname{algorithm}{Algorithme}
+\renewcommand{\algorithmicrequire}{\textbf{Entrée :}}
+\renewcommand{\algorithmicensure}{\textbf{Sortie :}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Segmentation d'images par équilibre de Nash}
+\fancyhead[R]{\small Théorie des jeux --- USTHB}
+\fancyfoot[C]{\thepage}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\ind}{\mathbf{1}}
+
+\begin{document}
+
+% ======================================================================
+\begin{titlepage}
+\centering
+\includegraphics[width=0.22\textwidth]{usthb_logo.png}\\[0.6cm]
+{\large Université des Sciences et de la Technologie Houari Boumediene}\\[0.1cm]
+{\large Faculté d'Informatique}\\[2cm]
+{\color{bordeaux}\rule{\linewidth}{0.6pt}}\\[0.4cm]
+{\LARGE\bfseries Segmentation d'images par équilibre de Nash :\\[0.2cm] un jeu de potentiel entre pixels}\\[0.4cm]
+{\color{bordeaux}\rule{\linewidth}{0.6pt}}\\[0.8cm]
+{\large Projet de Théorie des jeux --- Vision par ordinateur et apprentissage}\\[2.2cm]
+\begin{tabular}{c}
+SELLAMI Mohamed Amine \\
+KEDJOUR Chakib Abderrahmane \\
+FERHAT Abderrahmane
+\end{tabular}\\[1.2cm]
+Encadré par : Dr.~DAHMANI\\[1.5cm]
+\vfill
+Code : \url{https://github.com/abderrahmanefrt/game-theory-segmentation}\\[0.3cm]
+Année universitaire 2026--2027
+\end{titlepage}
+
+% ======================================================================
+\begin{abstract}
+Nous formulons la segmentation d'une image en niveaux de gris comme un \emph{jeu non coopératif} dont les joueurs sont les pixels. Chaque pixel choisit une étiquette (sa classe) et paie un coût qui combine sa propre observation (attache aux données) et le désaccord avec ses quatre voisins (pression de coordination). Nous montrons que ce jeu est un \emph{jeu de potentiel exact} dont le potentiel est l'énergie d'un champ de Markov de Potts. Il en découle trois résultats que nous démontrons : un équilibre de Nash en stratégies pures existe toujours, les équilibres sont exactement les minima locaux du potentiel, et la dynamique de meilleure réponse asynchrone y converge en un nombre fini d'étapes. Nous proposons deux façons de calculer un équilibre : une dynamique de meilleure réponse vectorisée par une mise à jour en damier qui conserve la garantie théorique, et une dynamique du réplicateur en stratégies mixtes. Sur 300 images de test avec vérité terrain (scènes synthétiques bruitées et silhouette naturelle), le jeu améliore très nettement les méthodes pixel par pixel (Otsu, k-moyennes) et, avec le réplicateur, dépasse aussi le débruitage classique par filtre médian dans la majorité des réglages, avec des tests de Wilcoxon exacts appariés. Nous discutons honnêtement les cas où il ne gagne pas. Tout le code est reproductible et disponible sur GitHub.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ======================================================================
+\section{Introduction}
+
+La \emph{segmentation} consiste à découper une image en régions homogènes : séparer un objet du fond, distinguer des tissus sur une image médicale, isoler des pièces de monnaie, etc. La méthode la plus simple classe chaque pixel \emph{indépendamment}, d'après sa seule intensité (seuillage d'Otsu~\cite{otsu1979}, k-moyennes). Elle échoue dès que l'image est bruitée : un pixel du fond peut être plus clair qu'un pixel de l'objet, et la segmentation devient « poivre et sel ».
+
+L'idée de ce projet est qu'un pixel ne devrait pas décider seul : il doit tenir compte de ce que font ses voisins. Cette situation d'\emph{interaction stratégique} se modélise naturellement avec la théorie des jeux. Chaque pixel est un joueur qui veut à la fois \emph{rester fidèle à son observation} et \emph{se coordonner avec ses voisins}. Une segmentation stable est alors une segmentation où \emph{aucun pixel n'a intérêt à changer d'étiquette seul} : c'est exactement la définition d'un \textbf{équilibre de Nash}~\cite{nash1950}.
+
+\paragraph{Contributions.}
+\begin{enumerate}[nosep]
+  \item Une modélisation rigoureuse de la segmentation comme jeu entre pixels (joueurs, stratégies, coûts), et la preuve qu'il s'agit d'un jeu de potentiel exact (Proposition~\ref{prop:potentiel}).
+  \item Les conséquences théoriques : existence d'un équilibre de Nash pur, caractérisation des équilibres, convergence de la meilleure réponse asynchrone (Théorème~\ref{thm:existence}, Proposition~\ref{prop:damier}), et un contre-exemple montrant que la version synchrone peut osciller.
+  \item Deux algorithmes de calcul d'équilibre : meilleure réponse en damier (stratégies pures) et dynamique du réplicateur (stratégies mixtes).
+  \item Une évaluation rigoureuse : séparation validation/test pour le seul hyperparamètre $\beta$, 20 images par condition, comparaisons appariées avec tests de Wilcoxon exacts, et une analyse des limites.
+\end{enumerate}
+
+% ======================================================================
+\section{Formulation du problème}
+
+Une image en niveaux de gris est une fonction $I : \Omega \to \R$ définie sur la grille de pixels $\Omega = \{1,\dots,H\} \times \{1,\dots,W\}$. Pour un nombre de classes $K$ fixé, une \emph{segmentation} est une fonction
+\[
+x : \Omega \to \mathcal{L} = \{1, \dots, K\}, \qquad i \mapsto x_i ,
+\]
+qui attribue une étiquette à chaque pixel. Deux pixels sont \emph{voisins}, noté $i \sim j$, s'ils se touchent horizontalement ou verticalement (4-connexité) ; $\mathcal{N}(i)$ est l'ensemble des voisins de $i$ et $d_i = |\mathcal{N}(i)| \in \{2,3,4\}$.
+
+\paragraph{Modèle d'observation.} On suppose que l'intensité d'un pixel de la classe $k$ suit une loi normale $\mathcal{N}(\mu_k, \sigma_k^2)$. Le coût d'attache aux données est l'opposé de la log-vraisemblance :
+\begin{equation}
+D_i(k) = \frac{(I_i - \mu_k)^2}{2\sigma_k^2} + \log \sigma_k .
+\label{eq:attache}
+\end{equation}
+Plus $D_i(k)$ est petit, plus l'intensité observée est compatible avec la classe $k$.
+
+\paragraph{Pourquoi c'est difficile.} Si les classes se chevauchent (bruit $\sigma_k$ grand devant l'écart $|\mu_k - \mu_l|$), minimiser $D_i$ pixel par pixel donne beaucoup d'erreurs. Il faut exploiter la \emph{cohérence spatiale} : dans une image naturelle, les voisins d'un pixel ont presque toujours la même classe que lui.
+
+\paragraph{Objectif.} Trouver une segmentation qui concilie les deux exigences, de façon \emph{décentralisée} (chaque pixel décide à partir de son observation et de ses voisins), et évaluer si cela améliore la qualité par rapport aux méthodes classiques.
+
+% ======================================================================
+\section{Modèle de théorie des jeux}
+
+\subsection{Définition du jeu}
+
+\begin{definition}[Jeu de segmentation]
+Le jeu $\mathcal{G} = (\Omega, (\mathcal{L})_{i \in \Omega}, (C_i)_{i \in \Omega})$ est défini par :
+\begin{itemize}[nosep]
+  \item \textbf{Joueurs} : les pixels $i \in \Omega$ ;
+  \item \textbf{Stratégies} : chaque joueur choisit une étiquette $x_i \in \mathcal{L} = \{1,\dots,K\}$ ;
+  \item \textbf{Coûts} : étant données les stratégies $x_{-i}$ des autres joueurs, le coût du joueur $i$ s'il joue $k$ est
+  \begin{equation}
+  C_i(k, x_{-i}) \;=\; \underbrace{D_i(k)}_{\text{conviction personnelle}} \;+\; \beta \underbrace{\sum_{j \in \mathcal{N}(i)} \ind[x_j \neq k]}_{\text{désaccord avec les voisins}},
+  \label{eq:cout}
+  \end{equation}
+  et son gain est $u_i = -C_i$. Le paramètre $\beta \geq 0$ règle la force de l'interaction.
+\end{itemize}
+\end{definition}
+
+Chaque joueur veut \emph{minimiser} son coût. Le premier terme le pousse vers la classe qui explique le mieux son intensité, le second vers la classe majoritaire autour de lui. Le jeu est \emph{non coopératif} (chaque pixel optimise son propre coût) et c'est un \emph{jeu de coordination} : deux voisins ont intérêt à choisir la même étiquette.
+
+\begin{definition}[Équilibre de Nash pur]
+Un profil $x^\star$ est un équilibre de Nash si aucun joueur ne peut diminuer son coût en changeant seul de stratégie :
+\[
+\forall i \in \Omega,\ \forall k \in \mathcal{L} : \quad C_i(x^\star_i, x^\star_{-i}) \leq C_i(k, x^\star_{-i}).
+\]
+\end{definition}
+
+\noindent Une segmentation à l'équilibre est donc \emph{stable} : chaque pixel est satisfait de son étiquette, compte tenu de son observation et de ses voisins.
+
+\subsection{Un jeu de potentiel}
+
+\begin{definition}[Jeu de potentiel exact~\cite{monderer1996}]
+Un jeu est un jeu de potentiel exact s'il existe une fonction $\Phi$ des profils telle que, pour tout joueur $i$, tout profil $x$ et toute stratégie $k$ :
+\[
+C_i(k, x_{-i}) - C_i(x_i, x_{-i}) \;=\; \Phi(k, x_{-i}) - \Phi(x_i, x_{-i}).
+\]
+\end{definition}
+
+\begin{proposition}\label{prop:potentiel}
+Le jeu de segmentation est un jeu de potentiel exact, de potentiel
+\begin{equation}
+\Phi(x) \;=\; \sum_{i \in \Omega} D_i(x_i) \;+\; \beta \sum_{\{i,j\}:\, i \sim j} \ind[x_i \neq x_j].
+\label{eq:potentiel}
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Fixons un joueur $i$, un profil $x$ et une stratégie $k$, et notons $x' = (k, x_{-i})$. Dans $\Phi(x') - \Phi(x)$, tous les termes qui ne font pas intervenir $i$ s'annulent. Il reste le terme d'attache de $i$ et les paires $\{i,j\}$ avec $j \in \mathcal{N}(i)$ :
+\[
+\Phi(x') - \Phi(x) = D_i(k) - D_i(x_i) + \beta \sum_{j \in \mathcal{N}(i)} \big(\ind[x_j \neq k] - \ind[x_j \neq x_i]\big) = C_i(k, x_{-i}) - C_i(x_i, x_{-i}).
+\]
+L'essentiel est que l'interaction est \emph{symétrique} : le désaccord entre $i$ et $j$ coûte $\beta$ à chacun des deux, et il est compté une seule fois dans $\Phi$.
+\end{proof}
+
+\begin{remarque}
+$\Phi$ est exactement l'énergie d'un champ de Markov de Potts~\cite{geman1984} : $\exp(-\Phi(x))$ est, à une constante près, la probabilité a posteriori de la segmentation $x$ sachant l'image. Le minimum \emph{global} de $\Phi$ est donc l'estimateur du maximum a posteriori (MAP). La théorie des jeux donne un autre regard sur ce modèle classique : celui de joueurs qui décident localement.
+\end{remarque}
+
+\subsection{Existence et nature des équilibres}
+
+\begin{theoreme}\label{thm:existence}
+Le jeu de segmentation possède au moins un équilibre de Nash en stratégies pures. De plus, $x^\star$ est un équilibre de Nash si et seulement si $x^\star$ est un minimum local de $\Phi$ pour les changements d'un seul pixel.
+\end{theoreme}
+
+\begin{proof}
+Il y a un nombre fini de profils ($K^{|\Omega|}$), donc $\Phi$ atteint un minimum global $x^{\min}$. Par la Proposition~\ref{prop:potentiel}, si un joueur pouvait diminuer son coût en quittant $x^{\min}$, il diminuerait $\Phi$ de la même quantité, ce qui est impossible : $x^{\min}$ est un équilibre. Le même argument, appliqué à un profil quelconque, montre l'équivalence : « aucun joueur ne peut diminuer son coût seul » équivaut à « aucun changement d'un seul pixel ne diminue $\Phi$ ».
+\end{proof}
+
+\noindent Deux conséquences importantes :
+\begin{itemize}[nosep]
+  \item Le MAP (minimum global de $\Phi$) est un équilibre, mais \emph{il existe en général beaucoup d'autres équilibres}, moins bons : ce sont les minima locaux. L'équilibre atteint dépend de la dynamique et du point de départ.
+  \item Pour $\beta = 0$, les joueurs sont indépendants : l'unique équilibre (aux égalités près) est $x_i = \arg\min_k D_i(k)$, la classification pixel par pixel au maximum de vraisemblance. Le jeu \emph{généralise} donc les méthodes pixel par pixel.
+\end{itemize}
+
+\subsection{Stratégies mixtes et dynamique du réplicateur}
+
+Une \emph{stratégie mixte} du joueur $i$ est une distribution $p_i = (p_i(1), \dots, p_i(K))$ sur les étiquettes. Si ses voisins jouent $p_j$, le coût espéré de l'étiquette $k$ est
+\begin{equation}
+\bar C_i(k) = D_i(k) + \beta \sum_{j \in \mathcal{N}(i)} \big(1 - p_j(k)\big).
+\label{eq:cout_mixte}
+\end{equation}
+La \emph{dynamique du réplicateur}, issue de la théorie des jeux évolutionnaire~\cite{taylor1978,weibull1995}, fait croître la probabilité des stratégies qui rapportent plus que la moyenne. Nous utilisons sa version exponentielle (discrète) :
+\begin{equation}
+p_i^{t+1}(k) = \frac{p_i^t(k)\, \exp\!\big(-\eta\, \bar C_i^t(k)\big)}{\sum_{l} p_i^t(l)\, \exp\!\big(-\eta\, \bar C_i^t(l)\big)} .
+\label{eq:replicateur}
+\end{equation}
+Au premier ordre en $\eta$, on retrouve l'équation de Taylor et Jonker, $p_i(k) \leftarrow p_i(k) + \eta\, p_i(k)\,\big(u_i(k) - \bar u_i\big)$ avec $u_i = -\bar C_i$ et $\bar u_i = \sum_l p_i(l)\, u_i(l)$. Un point fixe où toutes les étiquettes utilisées ont le même coût espéré est un équilibre de Nash du jeu en stratégies mixtes. Cette dynamique est proche de l'« étiquetage par relaxation »~\cite{rosenfeld1976}, dont Pelillo~\cite{pelillo1997} a montré le lien avec les jeux et la dynamique du réplicateur.
+
+\paragraph{Intérêt des stratégies mixtes.} Un pixel garde une \emph{incertitude} sur sa classe au lieu de trancher immédiatement. Les décisions se prennent progressivement, au fur et à mesure que les voisins se précisent, ce qui évite de se figer trop tôt dans un mauvais équilibre local. La segmentation finale est $x_i = \arg\max_k p_i(k)$.
+
+% ======================================================================
+\section{Méthodologie}
+
+\subsection{Chaîne de traitement}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Estimation des paramètres des classes.} Une segmentation grossière (filtre médian $5 \times 5$ puis k-moyennes) donne une première partition. On mesure ensuite la moyenne $\mu_k$ et l'écart-type $\sigma_k$ de chaque classe sur l'image \emph{d'origine}, non filtrée, pour que $\sigma_k$ reflète le vrai bruit.
+  \item \textbf{Construction du jeu} avec les coûts~\eqref{eq:attache}--\eqref{eq:cout}.
+  \item \textbf{Calcul d'un équilibre} par l'une des deux dynamiques ci-dessous.
+\end{enumerate}
+
+\subsection{Dynamique de meilleure réponse en damier}
+
+Dans la dynamique de meilleure réponse, un joueur adopte l'étiquette de coût minimal, les autres étant fixés. Il ne change que s'il améliore \emph{strictement} son coût. En stratégies pures, cette dynamique coïncide avec l'algorithme ICM de Besag~\cite{besag1986}, que la théorie des jeux permet ici de réinterpréter.
+
+\begin{proposition}\label{prop:damier}
+Colorions la grille en damier. Deux pixels de même couleur ne sont jamais voisins. Mettre à jour simultanément tous les pixels d'une même couleur équivaut donc à les mettre à jour l'un après l'autre. La dynamique en damier fait strictement décroître $\Phi$ à chaque changement et s'arrête en un nombre fini de balayages, sur un équilibre de Nash.
+\end{proposition}
+
+\begin{proof}
+Le coût d'un pixel ne dépend que de ses voisins. Si deux pixels ne sont pas voisins, la mise à jour de l'un ne modifie pas le coût de l'autre : l'ordre des mises à jour dans une même couleur n'a donc aucune importance. Chaque changement strict diminue le coût du joueur, donc $\Phi$ de la même quantité (Proposition~\ref{prop:potentiel}). Comme $\Phi$ ne prend qu'un nombre fini de valeurs, il ne peut pas décroître indéfiniment : la dynamique s'arrête, et quand plus aucun joueur ne veut changer, on est à un équilibre de Nash par définition.
+\end{proof}
+
+\paragraph{Contre-exemple : la version synchrone peut osciller.} Si \emph{tous} les pixels changent en même temps, la garantie disparaît. Prenons deux pixels voisins sans attache aux données ($D \equiv 0$), avec $x_1 = 1$ et $x_2 = 2$ : la meilleure réponse de chacun est de copier l'autre. Simultanément, ils échangent leurs étiquettes, puis les échangent à nouveau, indéfiniment (cycle de longueur 2). L'expérience~3 montre que ce phénomène se produit réellement sur des images.
+
+\begin{algorithm}[h]
+\caption{Meilleure réponse en damier}\label{alg:br}
+\begin{algorithmic}[1]
+\Require coûts $D_i(k)$, interaction $\beta$
+\State $x_i \gets \arg\min_k D_i(k)$ pour tout $i$ \Comment{meilleure réponse si $\beta = 0$}
+\Repeat
+  \For{couleur $c \in \{\text{noir}, \text{blanc}\}$}
+    \State calculer $C_i(k, x_{-i})$ pour tout pixel $i$ de couleur $c$ et toute étiquette $k$
+    \State $x_i \gets \arg\min_k C_i(k, x_{-i})$ si cela diminue strictement $C_i$
+  \EndFor
+\Until{aucun pixel n'a changé} \Comment{équilibre de Nash atteint}
+\Ensure segmentation $x$ à l'équilibre
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Dynamique du réplicateur}
+
+Initialisation $p_i^0(k) \propto \exp(-D_i(k))$ (stratégie d'un joueur qui ignore ses voisins), puis itérations de~\eqref{eq:replicateur} avec $\eta = 1$ jusqu'à ce que $\max_i \|p_i^{t+1} - p_i^t\|_\infty < 10^{-3}$, avec au plus 500 itérations. Toutes les mises à jour sont vectorisées sur l'image entière.
+
+\paragraph{Complexité.} Une itération des deux dynamiques coûte $O(|\Omega| \cdot K)$ (quatre décalages de tableau et un $\arg\min$). Le coût total est $O(T\, |\Omega|\, K)$ pour $T$ itérations.
+
+\subsection{Méthodes de référence}
+\begin{itemize}[nosep]
+  \item \textbf{Otsu} (multi-Otsu si $K > 2$) : seuils qui maximisent la variance inter-classes~\cite{otsu1979}.
+  \item \textbf{K-moyennes} sur les intensités : classification pixel par pixel.
+  \item \textbf{Médian + k-moyennes} : débruitage par filtre médian $5 \times 5$, puis k-moyennes. C'est une référence \emph{forte}, qui exploite aussi le voisinage, mais sans modèle de jeu.
+\end{itemize}
+Les deux premières correspondent au jeu avec $\beta = 0$ (joueurs indépendants). La troisième sert aussi à l'initialisation des paramètres de notre méthode : le jeu doit donc faire mieux que son propre point de départ.
+
+\subsection{Mesures de qualité}
+Les numéros d'étiquettes étant arbitraires, on cherche d'abord la meilleure correspondance avec la vérité terrain (algorithme hongrois~\cite{kuhn1955}). On calcule ensuite l'exactitude, le \textbf{mIoU} (moyenne sur les classes de $|A \cap B| / |A \cup B|$, mesure principale) et le score de Dice.
+
+\subsection{Protocole expérimental}
+\begin{itemize}[nosep]
+  \item \textbf{Données.} Scènes synthétiques $128 \times 128$ à $K = 2$ et $K = 3$ classes (disques, rectangles, triangle, petit carré et une \emph{barre fine} de 3 pixels), intensités moyennes $\{0{,}3 ; 0{,}7\}$ et $\{0{,}2 ; 0{,}5 ; 0{,}8\}$, bruit gaussien d'écart-type $\sigma$ (5 niveaux). Silhouette du cheval de scikit-image ($164 \times 200$), bruitée de la même façon. Images réelles « camera » et « coins » sans vérité terrain.
+  \item \textbf{Séparation validation / test.} Le seul hyperparamètre, $\beta$, est choisi sur des images de validation (graines 100 à 104). L'évaluation se fait sur 20 images de test par condition (graines 0 à 19), jamais utilisées pour le réglage.
+  \item \textbf{Comparaisons appariées.} Toutes les méthodes voient exactement les mêmes images. Nous utilisons le test des rangs signés de Wilcoxon~\cite{wilcoxon1945}, bilatéral, en calcul \emph{exact}. Les différences nulles sont retirées ; avec $n'$ paires restantes, la plus petite $p$-valeur atteignable est $2^{1-n'}$.
+  \item \textbf{Reproductibilité.} Toutes les graines sont fixées et les données sont générées ou incluses dans scikit-image. Les tableaux de ce rapport sont produits automatiquement à partir des résultats (\texttt{experiments/make\_tables.py}).
+\end{itemize}
+
+% ======================================================================
+\section{Expériences et résultats}
+
+\subsection{Expérience 1 : choix de \texorpdfstring{$\beta$}{beta}}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{exp1_beta.png}
+\caption{Validation : mIoU moyen en fonction de $\beta$ (gauche, centre) et exactitude sur la barre fine de 3 pixels (droite). $\beta = 0$ correspond aux joueurs indépendants.}
+\label{fig:beta}
+\end{figure}
+
+La figure~\ref{fig:beta} confirme le rôle de l'interaction. Avec $\beta = 0$ (joueurs indépendants), le mIoU de validation n'est que de 0{,}54 ($K = 2$) et 0{,}56 ($K = 3$). Il augmente très vite dès que les pixels tiennent compte de leurs voisins, puis atteint un \emph{plateau} : au-delà de $\beta \approx 2$, le résultat varie très peu. Comme les courbes sont plates, nous retenons, par \emph{parcimonie}, le plus petit $\beta$ dont le mIoU moyen de validation est à moins de 0{,}005 du meilleur. On obtient $\beta = 1$ pour la meilleure réponse et $\beta = 3$ pour le réplicateur. Ces valeurs sont ensuite \emph{figées} pour toutes les expériences de test.
+
+La barre fine (figure~\ref{fig:beta}, droite) montre le compromis attendu pour la meilleure réponse : au-delà de $\beta = 1$, une interaction trop forte commence à « manger » la structure fine (exactitude de 0{,}83 à 0{,}80). Le réplicateur, lui, conserve la barre à environ 90~\%, presque sans perte jusqu'à $\beta = 8$.
+
+\subsection{Expérience 2 : robustesse au bruit}
+
+\begin{table}[h]
+\centering
+\caption{mIoU sur les images de test (moyenne $\pm$ écart-type sur 20 images). En gras : meilleure méthode.}
+\label{tab:noise}
+\small
+\begin{tabular}{c c c c c c}
+\toprule
+$\sigma$ & Otsu & K-moyennes & Médian + KM & Meill. réponse & Réplicateur \\
+\midrule
+\csname @@input\endcsname tables/noise.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{exp2_noise_curves.png}
+\caption{mIoU en fonction du bruit (barres : écart-type sur 20 images de test).}
+\label{fig:noise}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{exp2_qualitative.png}
+\caption{Exemples de segmentations (image de test, graine 0).}
+\label{fig:quali}
+\end{figure}
+
+\paragraph{Le jeu contre les méthodes pixel par pixel.} Otsu et les k-moyennes s'effondrent dès que le bruit augmente (mIoU de 0{,}43 à 0{,}70). Les deux dynamiques de jeu les dépassent dans \emph{toutes} les conditions et sur \emph{toutes} les images. Par exemple, la meilleure réponse bat les k-moyennes sur 20 images sur 20 dans chacune des 10 conditions, avec $p = 1{,}9 \cdot 10^{-6}$, la plus petite valeur possible avec 20 paires (tableau~\ref{tab:tests}). À $K = 2$ et $\sigma = 0{,}4$, le mIoU passe de 0{,}49 (k-moyennes) à 0{,}77 (meilleure réponse) et 0{,}92 (réplicateur).
+
+\paragraph{Réplicateur contre meilleure réponse.} Le réplicateur est meilleur que la meilleure réponse sur les 200 images de test, avec un écart qui grandit avec le bruit (de $+0{,}01$ à $+0{,}17$ de mIoU). La meilleure réponse s'arrête rapidement sur un équilibre proche de son point de départ bruité ; il reste des îlots de pixels mal classés, bien visibles sur la figure~\ref{fig:quali}.
+
+\paragraph{Réplicateur contre filtre médian.} C'est la comparaison la plus exigeante. Le réplicateur fait mieux que « médian + k-moyennes » dans \textbf{9 conditions sur 10}, chaque fois sur 20 images sur 20 ($p = 1{,}9 \cdot 10^{-6}$). Le gain va de $+0{,}02$ à $+0{,}07$ de mIoU ; il atteint par exemple $+0{,}073$ à $K = 3$, $\sigma = 0{,}2$ (0{,}957 contre 0{,}884). La seule exception est le cas le plus bruité à trois classes ($K = 3$, $\sigma = 0{,}3$), où le filtre médian l'emporte (0{,}781 contre 0{,}744, 17 images sur 20, $p = 2{,}7 \cdot 10^{-5}$). Nous l'analysons à la section~\ref{sec:analyse}. Le gain par rapport au filtre médian est remarquable, car ce filtre sert aussi à estimer les paramètres de notre jeu : le jeu fait nettement mieux que son propre point de départ.
+
+\begin{table}[h]
+\centering
+\caption{Tests de Wilcoxon exacts appariés sur le mIoU (20 images par ligne). « Victoires » : nombre d'images où la première méthode est meilleure, sur les $n'$ images où les deux diffèrent.}
+\label{tab:tests}
+\small
+\begin{tabular}{c c l c c}
+\toprule
+$K$ & $\sigma$ & Comparaison & Victoires & $p$ exacte \\
+\midrule
+\csname @@input\endcsname tables/tests.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Expérience 3 : convergence vers l'équilibre}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{exp3_convergence.png}
+\caption{Convergence ($K = 3$, $\sigma = 0{,}25$, graine 0). Gauche : potentiel $\Phi$. Centre : nombre de pixels qui changent de stratégie. Droite : variation maximale des stratégies mixtes du réplicateur.}
+\label{fig:conv}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Vérification de la théorie sur 20 images ($K = 3$, $\sigma = 0{,}25$).}
+\label{tab:conv}
+\footnotesize
+\begin{tabular}{l c c c c c}
+\toprule
+Dynamique & Convergence & Équilibre de Nash & $\Phi$ décroissant & Oscillation & Balayages \\
+\midrule
+\csname @@input\endcsname tables/convergence.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le tableau~\ref{tab:conv} vérifie expérimentalement la théorie. Avec la mise à jour en damier, la dynamique de meilleure réponse converge sur les 20 images, en 8{,}9 balayages en moyenne (au plus 12). Le potentiel décroît à chaque balayage et l'état final est un équilibre de Nash dans 100~\% des cas, conformément au Théorème~\ref{thm:existence} et à la Proposition~\ref{prop:damier}. La version synchrone, elle, ne converge \emph{jamais} en 100 balayages : elle oscille sur les 20 images, avec environ 1~700 pixels qui changent d'étiquette à chaque balayage sans jamais s'arrêter (figure~\ref{fig:conv}). C'est exactement le phénomène du contre-exemple : la garantie de convergence vient de l'asynchronisme, que la mise à jour en damier conserve tout en restant vectorisée.
+
+Le réplicateur atteint le critère d'arrêt ($10^{-3}$) dans 70~\% des cas en moins de 500 itérations (357 en moyenne). Dans les autres cas, quelques pixels hésitent encore entre deux étiquettes, d'où les pics de la figure~\ref{fig:conv} (droite). La segmentation finale ($\arg\max$) est alors déjà stable sur presque toute l'image.
+
+\subsection{Expérience 4 : forme naturelle et images réelles}
+
+\begin{table}[h]
+\centering
+\caption{Silhouette du cheval bruitée : mIoU (moyenne $\pm$ écart-type sur 20 images) et test de Wilcoxon exact réplicateur vs médian + k-moyennes.}
+\label{tab:horse}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{c c c c c c c c}
+\toprule
+$\sigma$ & Otsu & K-moyennes & Médian + KM & Meill. réponse & Réplicateur & Victoires & $p$ \\
+\midrule
+\csname @@input\endcsname tables/horse.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{exp4_horse.png}
+\caption{Silhouette du cheval : mIoU en fonction du bruit et exemple à $\sigma = 0{,}5$.}
+\label{fig:horse}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{exp4_real_images.png}
+\caption{Images réelles sans vérité terrain : « camera » ($K = 3$) et « coins » ($K = 2$).}
+\label{fig:real}
+\end{figure}
+
+Sur une forme naturelle (le cheval), les conclusions sont les mêmes et encore plus nettes : le réplicateur est le meilleur à \emph{tous} les niveaux de bruit, et il bat le filtre médian sur 20 images sur 20 à chaque niveau ($p = 1{,}9 \cdot 10^{-6}$). À $\sigma = 0{,}6$, il obtient 0{,}798 contre 0{,}750 (tableau~\ref{tab:horse}). La figure~\ref{fig:horse} montre que les pattes, fines, sont mieux conservées.
+
+Sur les images réelles (figure~\ref{fig:real}), sans vérité terrain, on observe que le jeu supprime les petites erreurs isolées des k-moyennes (herbe de « camera », reflets sur les pièces de « coins »), comme le filtre médian. Contrairement à lui, il \emph{conserve les structures fines} : les pieds du trépied de « camera » restent entiers avec le réplicateur, alors que le filtre médian les efface en grande partie.
+
+\subsection{Temps de calcul}
+
+\begin{table}[h]
+\centering
+\caption{Temps moyen par image $128 \times 128$ (expérience 2, Python/NumPy, un cœur).}
+\label{tab:time}
+\small
+\begin{tabular}{l c c c}
+\toprule
+Méthode & Temps (ms) & Itérations & Convergence \\
+\midrule
+\csname @@input\endcsname tables/runtime.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+La meilleure réponse est rapide (environ 31~ms par image, une dizaine de balayages). Le réplicateur est plus coûteux (environ 0{,}5~s), car il fait plusieurs centaines d'itérations sur des stratégies mixtes. Les deux restent largement utilisables sur des images de taille courante, avec un code Python vectorisé simple.
+
+% ======================================================================
+\section{Analyse et discussion}
+
+\label{sec:analyse}
+\subsection{Pourquoi le jeu fonctionne}
+Le terme d'interaction transforme la segmentation en \emph{jeu de coordination}. Un pixel bruité isolé, entouré de voisins d'une autre classe, paie un coût de désaccord élevé ($4\beta$) : sa meilleure réponse est de rejoindre ses voisins, sauf si son observation est très nette. À l'inverse, le long d'un vrai contour, la moitié des voisins est de chaque côté et le terme d'attache aux données reste décisif : le contour est conservé. C'est ce qui explique le saut de qualité entre $\beta = 0$ et $\beta > 0$.
+
+\subsection{Pourquoi les stratégies mixtes aident}
+D'après le Théorème~\ref{thm:existence}, le jeu a de nombreux équilibres de Nash, qui sont des minima locaux du potentiel. La meilleure réponse en stratégies pures est \emph{gloutonne} : elle s'arrête au premier équilibre rencontré (c'est l'algorithme ICM de Besag~\cite{besag1986}). Partant d'une segmentation bruitée, elle fige des îlots d'erreurs qui se « soutiennent » mutuellement. Le réplicateur, lui, laisse chaque pixel \emph{hésiter} : les probabilités évoluent doucement, l'information se propage d'abord depuis les zones sûres, et les décisions ne se figent qu'à la fin. Il atteint ainsi des équilibres de bien meilleure qualité. C'est le même mécanisme que dans le recuit ou le champ moyen, ici interprété comme une dynamique de théorie des jeux évolutionnaire.
+
+\subsection{Quand le jeu ne gagne pas}
+Dans le cas le plus difficile ($K = 3$, $\sigma = 0{,}3$), l'écart entre deux classes voisines (0{,}3) est égal au bruit : les classes se chevauchent fortement. Les paramètres $\mu_k$ et $\sigma_k$ sont alors estimés à partir d'une segmentation grossière moins fiable, et le jeu hérite de ces erreurs. Le filtre médian, qui ne dépend d'aucun modèle, est plus robuste dans ce régime extrême. Cette limite vient de l'étape d'estimation des paramètres, qui précède le jeu ; l'améliorer (par exemple en ré-estimant les paramètres à partir de l'équilibre obtenu) est une piste naturelle.
+
+\subsection{Effet de \texorpdfstring{$\beta$}{beta} : un compromis}
+$\beta$ règle l'équilibre entre « croire son observation » et « suivre ses voisins ». Trop faible, il laisse le bruit ; trop fort, il efface les structures plus fines que le voisinage. La figure~\ref{fig:beta} montre que le plateau est large : la méthode n'est pas sensible à un réglage précis de $\beta$, ce qui est un avantage pratique.
+
+\subsection{Limites}
+\begin{itemize}[nosep]
+  \item \textbf{Équilibres locaux.} Les dynamiques atteignent \emph{un} équilibre de Nash, pas forcément le meilleur (le MAP). Des méthodes d'optimisation globale, comme les coupes de graphe~\cite{boykov2001}, peuvent calculer le MAP exact pour $K = 2$. Nous ne les avons pas comparées.
+  \item \textbf{Dépendance aux paramètres estimés.} $\mu_k$ et $\sigma_k$ viennent d'une segmentation grossière. Si elle est très mauvaise (bruit extrême, classes très déséquilibrées), le jeu hérite de ses erreurs.
+  \item \textbf{Modèle simple.} Niveaux de gris, bruit gaussien, interaction de Potts uniforme : le modèle favorise les régions homogènes et ne tient pas compte des contours de l'image. Il convient mal aux images très texturées.
+  \item \textbf{Données.} L'évaluation quantitative repose sur des scènes synthétiques et une silhouette bruitée artificiellement. Les images réelles ne sont évaluées que visuellement.
+  \item \textbf{Un seul $\beta$} pour toutes les images et tous les niveaux de bruit.
+\end{itemize}
+
+% ======================================================================
+\section{Conclusion et perspectives}
+
+Nous avons montré que la segmentation d'images se formule naturellement comme un jeu entre pixels. Ce jeu est un jeu de potentiel exact, ce qui garantit l'existence d'un équilibre de Nash et la convergence de la meilleure réponse asynchrone ; nous l'avons démontré, puis vérifié expérimentalement, avec un contre-exemple pour la version synchrone. En pratique, l'équilibre du jeu améliore très fortement les méthodes pixel par pixel. Calculé par la dynamique du réplicateur en stratégies mixtes, il dépasse aussi le débruitage par filtre médian dans 14 des 15 conditions testées, sur 20 images sur 20 à chaque fois, tout en conservant mieux les structures fines. Le cas restant, très bruité et à trois classes, montre les limites de notre estimation des paramètres.
+
+Ce travail illustre comment des notions de théorie des jeux (équilibre de Nash, jeux de potentiel, dynamique du réplicateur) donnent à la fois un cadre de modélisation clair, des garanties mathématiques, et un algorithme simple et efficace pour un problème de vision par ordinateur.
+
+\paragraph{Perspectives.}
+\begin{itemize}[nosep]
+  \item Interaction sensible aux contours : $\beta_{ij} = \beta \exp\!\big(-(I_i - I_j)^2 / 2s^2\big)$, qui reste un jeu de potentiel car l'interaction est symétrique.
+  \item Images couleur (attache aux données multivariée) et voisinage à 8 pixels.
+  \item Comparaison avec le MAP exact (coupes de graphe) pour mesurer la qualité des équilibres atteints.
+  \item Apprentissage de $\beta$ et des paramètres à partir des données.
+\end{itemize}
+
+% ======================================================================
+\begin{thebibliography}{99}
+\bibitem{nash1950} J.~F. Nash, « Equilibrium points in $n$-person games », \emph{Proceedings of the National Academy of Sciences}, vol.~36, n\textsuperscript{o}~1, p.~48--49, 1950.
+\bibitem{monderer1996} D.~Monderer et L.~S. Shapley, « Potential games », \emph{Games and Economic Behavior}, vol.~14, n\textsuperscript{o}~1, p.~124--143, 1996.
+\bibitem{taylor1978} P.~D. Taylor et L.~B. Jonker, « Evolutionary stable strategies and game dynamics », \emph{Mathematical Biosciences}, vol.~40, p.~145--156, 1978.
+\bibitem{weibull1995} J.~W. Weibull, \emph{Evolutionary Game Theory}, MIT Press, 1995.
+\bibitem{geman1984} S.~Geman et D.~Geman, « Stochastic relaxation, Gibbs distributions, and the Bayesian restoration of images », \emph{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol.~6, n\textsuperscript{o}~6, p.~721--741, 1984.
+\bibitem{besag1986} J.~Besag, « On the statistical analysis of dirty pictures », \emph{Journal of the Royal Statistical Society, Series B}, vol.~48, n\textsuperscript{o}~3, p.~259--302, 1986.
+\bibitem{rosenfeld1976} A.~Rosenfeld, R.~A. Hummel et S.~W. Zucker, « Scene labeling by relaxation operations », \emph{IEEE Transactions on Systems, Man, and Cybernetics}, vol.~6, n\textsuperscript{o}~6, p.~420--433, 1976.
+\bibitem{pelillo1997} M.~Pelillo, « The dynamics of nonlinear relaxation labeling processes », \emph{Journal of Mathematical Imaging and Vision}, vol.~7, n\textsuperscript{o}~4, p.~309--323, 1997.
+\bibitem{boykov2001} Y.~Boykov, O.~Veksler et R.~Zabih, « Fast approximate energy minimization via graph cuts », \emph{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol.~23, n\textsuperscript{o}~11, p.~1222--1239, 2001.
+\bibitem{otsu1979} N.~Otsu, « A threshold selection method from gray-level histograms », \emph{IEEE Transactions on Systems, Man, and Cybernetics}, vol.~9, n\textsuperscript{o}~1, p.~62--66, 1979.
+\bibitem{kuhn1955} H.~W. Kuhn, « The Hungarian method for the assignment problem », \emph{Naval Research Logistics Quarterly}, vol.~2, p.~83--97, 1955.
+\bibitem{wilcoxon1945} F.~Wilcoxon, « Individual comparisons by ranking methods », \emph{Biometrics Bulletin}, vol.~1, n\textsuperscript{o}~6, p.~80--83, 1945.
+\end{thebibliography}
+
+% ======================================================================
+\appendix
+\section{Reproduire les résultats}
+\begin{verbatim}
+git clone https://github.com/abderrahmanefrt/game-theory-segmentation.git
+cd game-theory-segmentation
+pip install -r requirements.txt
+python -m pytest -q                 # tests des propriétés théoriques
+python experiments/run_all.py       # toutes les expériences + tableaux
+python demo.py --K 3 --sigma 0.2    # démonstration rapide
+\end{verbatim}
+
+\end{document}

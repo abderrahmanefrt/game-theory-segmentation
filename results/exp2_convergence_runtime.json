@@ -1,0 +1,22 @@
+{
+  "nash": {
+    "converged_rate": 1.0,
+    "iterations_mean": 7.475,
+    "time_mean_s": 0.030927543725000534,
+    "nash_rate": 1.0
+  },
+  "replicator": {
+    "converged_rate": 0.69,
+    "iterations_mean": 324.32,
+    "time_mean_s": 0.5144801273899975
+  },
+  "otsu": {
+    "time_mean_s": 0.0008590056699847537
+  },
+  "kmeans": {
+    "time_mean_s": 0.011203187984999658
+  },
+  "median_kmeans": {
+    "time_mean_s": 0.011751922000007653
+  }
+}
